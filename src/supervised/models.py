@@ -17,14 +17,20 @@ import numpy as np
 import pandas as pd
 import sklearn
 import xgboost
+from imblearn.over_sampling import SMOTE
+from imblearn.pipeline import Pipeline as ImbPipeline
 from lightgbm import LGBMClassifier
+from sklearn.base import clone
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import average_precision_score
 from sklearn.model_selection import GridSearchCV, RandomizedSearchCV
-from sklearn.svm import LinearSVC
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.svm import SVC, LinearSVC
+from sklearn.tree import DecisionTreeClassifier
 from xgboost import XGBClassifier
 
-from .preproc_tmp import BOUNDARY_TEMP, FEATURES_TMP
+from .preproc_tmp import BOUNDARY_TEMP, FEATURES_TMP, make_preprocessor
 
 
 def compute_scale_pos_weight(y_train):
@@ -197,3 +203,174 @@ def save_temp_model_artifact(model, model_path, metadata_path=None, extra_metada
         metadata_path.write_text(json.dumps(metadata, indent=2, ensure_ascii=False), encoding="utf-8")
 
     return model_path, metadata
+
+
+# ---------------------------------------------------------------------------
+# Utilitaires Étapes 5, 6 et 7 (comparaison des stratégies de déséquilibre)
+# ---------------------------------------------------------------------------
+
+# Fraudes = 10 % des légitimes après SMOTE (documenté, ajustable)
+SMOTE_RATIO = 0.1
+
+# Modèles inclus dans la comparaison none / class_weight / smote.
+# KNN (pas de class_weight, SMOTE coûteux) et SVM (trop lent avec SMOTE) sont exclus (documenté).
+IMB_MODELS = ["LogisticRegression", "DecisionTree", "RandomForest", "XGBoost", "LightGBM"]
+
+
+def get_score(model, X):
+    """Retourne un score continu : `predict_proba[:, 1]` si disponible, sinon `decision_function`."""
+    if hasattr(model, "predict_proba"):
+        return model.predict_proba(X)[:, 1]
+    return model.decision_function(X)
+
+
+def default_thr(model):
+    """Seuil provisoire par défaut (0.5 pour probabilités, 0.0 pour `decision_function`)."""
+    return 0.5 if hasattr(model, "predict_proba") else 0.0
+
+
+def build_models_registry(random_state=42):
+    """Registre des 7 modèles au format `(est, scale_all, grid, n_iter, use_sub)`.
+
+    - `n_iter=None` : `GridSearchCV` complet (LogisticRegression uniquement, rapide).
+    - `n_iter=3` : smoke test `RandomizedSearchCV` (en attendant le preprocessing officiel Member 1).
+    - `use_sub=True` : entraînement sur sous-échantillon stratifié `day1_A_sub` (KNN, SVM).
+    """
+    return {
+        "LogisticRegression": (
+            LogisticRegression(l1_ratio=0.0, max_iter=1000, random_state=random_state),
+            False,
+            {"clf__alpha": [0.01, 0.1, 1.0, 10.0, 100.0]},
+            None,
+            False,
+        ),
+        "DecisionTree": (
+            DecisionTreeClassifier(random_state=random_state),
+            False,
+            {"clf__max_depth": [4, 6, 8, 12], "clf__min_samples_leaf": [5, 10, 20]},
+            3,
+            False,
+        ),
+        "RandomForest": (
+            RandomForestClassifier(random_state=random_state, n_jobs=-1),
+            False,
+            {
+                "clf__n_estimators": [100, 150],
+                "clf__max_depth": [8, 12, None],
+                "clf__min_samples_leaf": [1, 3, 5],
+            },
+            3,
+            False,
+        ),
+        "XGBoost": (
+            XGBClassifier(
+                eval_metric="aucpr",
+                tree_method="hist",
+                random_state=random_state,
+                n_jobs=-1,
+            ),
+            False,
+            {
+                "clf__n_estimators": [100, 150, 200],
+                "clf__max_depth": [3, 4, 6],
+                "clf__learning_rate": [0.03, 0.05, 0.1],
+                "clf__subsample": [0.8, 1.0],
+            },
+            3,
+            False,
+        ),
+        "LightGBM": (
+            LGBMClassifier(random_state=random_state, n_jobs=-1, verbose=-1),
+            False,
+            {
+                "clf__n_estimators": [100, 150, 200],
+                "clf__num_leaves": [15, 31, 63],
+                "clf__learning_rate": [0.03, 0.05, 0.1],
+                "clf__min_child_samples": [20, 50],
+            },
+            3,
+            False,
+        ),
+        "KNN": (
+            KNeighborsClassifier(),
+            True,
+            {"clf__n_neighbors": [5, 11, 21], "clf__weights": ["uniform", "distance"]},
+            3,
+            True,
+        ),
+        "SVM": (
+            # probability=False -> expose decision_function (Brier brut non défini, calibré à l'étape 7)
+            SVC(kernel="rbf", random_state=random_state),
+            True,
+            {"clf__C": [0.5, 1.0, 5.0], "clf__gamma": ["scale", "auto"]},
+            3,
+            True,
+        ),
+    }
+
+
+def build_pipe_for_strategy(
+    name,
+    strategy,
+    models_registry,
+    searches,
+    neg_pos_ratio=1.0,
+    smote_ratio=SMOTE_RATIO,
+    random_state=42,
+):
+    """Construit un `ImbPipeline` (prep + SMOTE optionnel + modèle avec meilleurs params étape 4)."""
+    est, scale_all, _, _, _ = models_registry[name]
+    params = {k.replace("clf__", ""): v for k, v in searches[name].best_params_.items()}
+    clf = clone(est).set_params(**params)
+
+    if strategy == "class_weight":
+        if name in ("XGBoost", "LightGBM"):
+            clf.set_params(scale_pos_weight=neg_pos_ratio)
+        else:
+            clf.set_params(class_weight="balanced")
+
+    steps = [("prep", make_preprocessor(scale_all=scale_all))]
+    if strategy == "smote":
+        steps.append(
+            ("smote", SMOTE(sampling_strategy=smote_ratio, k_neighbors=5, random_state=random_state))
+        )
+    steps.append(("clf", clf))
+    return ImbPipeline(steps)
+
+
+def cv_imbalance_strategy(
+    name,
+    strategy,
+    df_part,
+    folds,
+    features,
+    models_registry,
+    searches,
+    target="Class",
+    smote_ratio=SMOTE_RATIO,
+    random_state=42,
+):
+    """Évalue une stratégie (`none` / `class_weight` / `smote`) en CV temporelle par PR-AUC.
+
+    Le ratio `scale_pos_weight` est recalculé strictement sur le train de chaque fold.
+    """
+    ap_scores, fit_times = [], []
+    for tr_idx, va_idx in folds:
+        y_tr = df_part[target].iloc[tr_idx]
+        ratio = (y_tr == 0).sum() / max((y_tr == 1).sum(), 1)
+        pipe = build_pipe_for_strategy(
+            name,
+            strategy,
+            models_registry,
+            searches,
+            neg_pos_ratio=ratio,
+            smote_ratio=smote_ratio,
+            random_state=random_state,
+        )
+        t0 = time.perf_counter()
+        pipe.fit(df_part[features].iloc[tr_idx], y_tr)
+        fit_times.append(time.perf_counter() - t0)
+        scores = get_score(pipe, df_part[features].iloc[va_idx])
+        ap_scores.append(average_precision_score(df_part[target].iloc[va_idx], scores))
+    return float(np.mean(ap_scores)), float(np.std(ap_scores)), float(np.mean(fit_times))
+
