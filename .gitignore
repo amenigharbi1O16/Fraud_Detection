@@ -1,0 +1,28 @@
+# Données (ne jamais commit)
+data/
+*.csv
+*.zip
+
+# Modèles sérialisés (exception possible plus tard pour le modèle final après accord de l'équipe)
+*.joblib
+*.pkl
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Environnements virtuels & Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Secrets & identifiants (ex. Kaggle)
+.env
+kaggle.json
+.kaggle/
+
+# IDE / OS
+.DS_Store
+Thumbs.db
