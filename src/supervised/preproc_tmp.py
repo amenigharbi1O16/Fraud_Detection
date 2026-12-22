@@ -1,7 +1,7 @@
-"""Split et preprocessing TEMPORAIRES (Étape 3).
+"""[DÉPRÉCIÉ — CONSERVÉ POUR HISTORIQUE] Split et preprocessing TEMPORAIRES (Étapes 1–4).
 
-⚠️ TEMPORAIRE — à remplacer par `time_split()` et le pipeline officiel de Member 1
-(`src/common/data.py`) dès leur livraison sur `dev`.
+⚠️ REMPLACÉ par `src/supervised/preproc.py` qui intègre les livrables officiels de Member 1
+(`src/common/config.py`, `src/common/data.py`, `src/preprocessing/pipeline.py`).
 """
 
 from imblearn.pipeline import Pipeline as ImbPipeline

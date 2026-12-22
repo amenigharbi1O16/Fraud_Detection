@@ -7,8 +7,11 @@ data/
 *.joblib
 *.pkl
 models/*_TEMP*
+models/*_official_M1*
 models_tmp/
+models_official/
 *_TEMP.png
+*_OFFICIAL.png
 
 # Jupyter
 .ipynb_checkpoints/

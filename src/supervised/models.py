@@ -30,7 +30,9 @@ from sklearn.svm import SVC, LinearSVC
 from sklearn.tree import DecisionTreeClassifier
 from xgboost import XGBClassifier
 
-from .preproc_tmp import BOUNDARY_TEMP, FEATURES_TMP, make_preprocessor
+from src.common.config import DAY_BOUNDARY_S, FEATURES, SEED
+
+from .preproc import make_preprocessor
 
 
 def compute_scale_pos_weight(y_train):
@@ -180,10 +182,12 @@ def save_temp_model_artifact(model, model_path, metadata_path=None, extra_metada
     joblib.dump(model, model_path)
 
     metadata = {
-        "status": "TEMP_NON_OFFICIEL",
+        "status": "OFFICIAL_MEMBER1_PREPROC_PROVISIONAL",
         "model_file": model_path.name,
-        "features": FEATURES_TMP,
-        "boundary_temp": BOUNDARY_TEMP,
+        "features": FEATURES,
+        "day_boundary_s": DAY_BOUNDARY_S,
+        "seed": SEED,
+        "note_import": "Charger ce fichier .joblib avec src/ importable (src/common/ et src/preprocessing/).",
         "versions": {
             "pandas": pd.__version__,
             "numpy": np.__version__,
@@ -229,12 +233,14 @@ def default_thr(model):
     return 0.5 if hasattr(model, "predict_proba") else 0.0
 
 
-def build_models_registry(random_state=42):
-    """Registre des 7 modèles au format `(est, scale_all, grid, n_iter, use_sub)`.
+def build_models_registry(random_state=SEED):
+    """Registre des 7 modèles au format `(est, scale_v, grid, n_iter, use_sub)`.
 
+    Pipeline officiel Member 1 : `time_mode="drop"`, `log_amount=False`.
+    `scale_v=False` est fixé par MESURE (expériences PENDING KNN & SVM sur `day1_A_sub`).
     - `n_iter=None` : `GridSearchCV` complet (LogisticRegression uniquement, rapide).
-    - `n_iter=3` : smoke test `RandomizedSearchCV` (en attendant le preprocessing officiel Member 1).
-    - `use_sub=True` : entraînement sur sous-échantillon stratifié `day1_A_sub` (KNN, SVM).
+    - `n_iter=3` : smoke test `RandomizedSearchCV`.
+    - `use_sub=True` : sous-échantillon Member 1 (toutes fraudes + 1 légitime/5, ordre conservé).
     """
     return {
         "LogisticRegression": (
@@ -292,8 +298,8 @@ def build_models_registry(random_state=42):
             False,
         ),
         "KNN": (
-            KNeighborsClassifier(),
-            True,
+            KNeighborsClassifier(n_jobs=-1),
+            False,  # mesuré : 0.7346 (False) vs 0.7198 (True) en 3f
             {"clf__n_neighbors": [5, 11, 21], "clf__weights": ["uniform", "distance"]},
             3,
             True,
@@ -301,7 +307,7 @@ def build_models_registry(random_state=42):
         "SVM": (
             # probability=False -> expose decision_function (Brier brut non défini, calibré à l'étape 7)
             SVC(kernel="rbf", random_state=random_state),
-            True,
+            False,  # mesuré : 0.8145 (False) vs 0.8006 (True) en 3f
             {"clf__C": [0.5, 1.0, 5.0], "clf__gamma": ["scale", "auto"]},
             3,
             True,
@@ -316,10 +322,10 @@ def build_pipe_for_strategy(
     searches,
     neg_pos_ratio=1.0,
     smote_ratio=SMOTE_RATIO,
-    random_state=42,
+    random_state=SEED,
 ):
-    """Construit un `ImbPipeline` (prep + SMOTE optionnel + modèle avec meilleurs params étape 4)."""
-    est, scale_all, _, _, _ = models_registry[name]
+    """Construit un `ImbPipeline` (prep officiel Member 1 + SMOTE optionnel + modèle tuné)."""
+    est, scale_v, _, _, _ = models_registry[name]
     params = {k.replace("clf__", ""): v for k, v in searches[name].best_params_.items()}
     clf = clone(est).set_params(**params)
 
@@ -329,7 +335,7 @@ def build_pipe_for_strategy(
         else:
             clf.set_params(class_weight="balanced")
 
-    steps = [("prep", make_preprocessor(scale_all=scale_all))]
+    steps = [("prep", make_preprocessor(scale_v=scale_v))]
     if strategy == "smote":
         steps.append(
             ("smote", SMOTE(sampling_strategy=smote_ratio, k_neighbors=5, random_state=random_state))
