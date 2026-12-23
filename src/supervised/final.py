@@ -20,4 +20,4 @@ def save_and_check(model, sample, path):
     joblib.dump(model, path)
     after = joblib.load(path).predict_proba(sample)[:, 1]
     assert np.allclose(before, after), "Reloaded model gives different probabilities"
-    print("OK : sauvegarde et rechargement identiques ->", path)
+    print("OK: saved and reloaded probabilities match ->", path)

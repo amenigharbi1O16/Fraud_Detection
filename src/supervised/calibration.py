@@ -21,8 +21,8 @@ def compare_calibration(models, day1_B):
     mid = len(day1_B) // 2
     B1, B2 = day1_B.iloc[:mid], day1_B.iloc[mid:]
     print(
-        f"B1 : {len(B1)} lignes, {int(B1[TARGET].sum())} fraudes | "
-        f"B2 : {len(B2)} lignes, {int(B2[TARGET].sum())} fraudes"
+        f"B1: {len(B1)} rows, {int(B1[TARGET].sum())} frauds | "
+        f"B2: {len(B2)} rows, {int(B2[TARGET].sum())} frauds"
     )
     rows, probs = [], {}
     for name, m in models.items():
@@ -63,11 +63,11 @@ def plot_reliability(probs, y, name, n_bins=6, path=None, show=True):
         frac, mean_p = calibration_curve(y, p, n_bins=n_bins, strategy="quantile")
         ax.plot(mean_p, frac, "o-", label=k)
     mx = max(ax.get_xlim()[1], ax.get_ylim()[1])
-    ax.plot([0, mx], [0, mx], "--", c="gray", label="parfait")
+    ax.plot([0, mx], [0, mx], "--", c="gray", label="perfect")
     ax.set(
-        xlabel="Probabilite predite",
-        ylabel="Frequence observee de fraude",
-        title=f"Reliability, {name} (courbe bruitee : peu de fraudes)",
+        xlabel="Predicted probability",
+        ylabel="Observed fraud frequency",
+        title=f"Reliability Curve — {name} (noisy: few frauds)",
     )
     ax.legend()
     plt.tight_layout()
