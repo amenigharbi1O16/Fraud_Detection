@@ -1,17 +1,24 @@
 # Données (ne jamais commit)
 data/
-*.csv
+creditcard.csv
 *.zip
 
-# Modèles sérialisés et artefacts temporaires (exception possible plus tard pour le modèle final après accord de l'équipe)
+# Modèles sérialisés (exception possible plus tard pour best_model.joblib après accord de l'équipe)
 *.joblib
 *.pkl
 models/*_TEMP*
 models/*_official_M1*
 models_tmp/
 models_official/
+
+# Verrou Day 2 (personnel, empêche une 2e exécution sur le test final)
+DAY2_USED.lock
+
+# Fichiers temporaires et anciens exports TEMP
+*_TEMP.csv
 *_TEMP.png
 *_OFFICIAL.png
+notebooks/results_*.csv
 
 # Jupyter
 .ipynb_checkpoints/

@@ -1,0 +1,8 @@
+model,n_rows,cv_pr_auc,cv_std,search_time_s,best_params
+LogisticRegression,108589,0.7678387992611165,0.05965475846539722,9.1,{'clf__alpha': 1000.0}
+KNN,21909,0.7554856865754075,0.09290295651543315,9.1,"{'clf__weights': 'distance', 'clf__n_neighbors': 21}"
+SVM,21909,0.819425790572143,0.05041439986033376,17.1,"{'clf__gamma': 0.01, 'clf__C': 1}"
+DecisionTree,108589,0.7221426866229333,0.07687489615600011,79.6,"{'clf__min_samples_leaf': 20, 'clf__max_depth': 12}"
+RandomForest,108589,0.8077017270548367,0.05133156105409224,406.6,"{'clf__n_estimators': 300, 'clf__min_samples_leaf': 1, 'clf__max_depth': 12}"
+XGBoost,108589,0.8286377129842947,0.07162746938566347,71.4,"{'clf__subsample': 1.0, 'clf__n_estimators': 100, 'clf__max_depth': 3, 'clf__learning_rate': 0.1}"
+LightGBM,108589,0.8283067929931122,0.05672272164559886,13.4,"{'clf__subsample': 0.7, 'clf__num_leaves': 15, 'clf__n_estimators': 300, 'clf__min_child_samples': 100, 'clf__learning_rate': 0.03}"
